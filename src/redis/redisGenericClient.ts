@@ -1,12 +1,42 @@
 import { RedisClientType } from "redis"
 import { redisBase } from "./redisBase.js"
 
+/**
+ * Extract all possible cache key types from a cache key definition object
+ * Recursively extracts string literals and function return types
+ *
+ * @example
+ * ```typescript
+ * const CACHE_KEYS = {
+ *   users: {
+ *     profile: (userId: number) => `user:${userId}:profile` as const,
+ *   },
+ * } as const;
+ *
+ * type CacheKey = ExtractCacheKeyType<typeof CACHE_KEYS>;
+ * // Result: "user:${number}:profile"
+ * ```
+ */
+export type ExtractCacheKeyType<T> = T extends string
+  ? T
+  : T extends (...args: any[]) => infer R
+  ? R extends string
+    ? R
+    : never
+  : T extends Record<string, any>
+  ? { [K in keyof T]: ExtractCacheKeyType<T[K]> }[keyof T]
+  : never
+
 interface RedisGenericClientConfig {
   prefix: string
   isEnabled: boolean
 }
 
-class RedisGenericClient {
+/**
+ * Generic Redis client with optional type-safe cache keys
+ * @template TCacheKeys - Optional type for cache keys (defaults to string)
+ */
+class RedisGenericClient<TCacheKeys = string> {
   private readonly keyPrefix: string
   private readonly isEnabled: boolean
 
@@ -50,25 +80,25 @@ class RedisGenericClient {
     }
   }
 
-  public async set(key: string, value: string): Promise<string | null> {
+  public async set(key: TCacheKeys, value: string): Promise<string | null> {
     if (!this.isEnabled) {
       return null
     }
 
-    const prefixedKey = this.addPrefix(key)
+    const prefixedKey = this.addPrefix(key as string)
     return redisBase.safeExecute(async (client) => {
       return await client.set(prefixedKey, value)
     }) as Promise<string | null>
   }
 
-  public async setObj<T>(key: string, value: T): Promise<string | null> {
+  public async setObj<T>(key: TCacheKeys, value: T): Promise<string | null> {
     if (!this.isEnabled) {
       return null
     }
 
     try {
       const serializedValue = JSON.stringify(value)
-      const prefixedKey = this.addPrefix(key)
+      const prefixedKey = this.addPrefix(key as string)
       return redisBase.safeExecute(async (client) => {
         return await client.set(prefixedKey, serializedValue)
       }) as Promise<string | null>
@@ -79,7 +109,7 @@ class RedisGenericClient {
   }
 
   public async setEx(
-    key: string,
+    key: TCacheKeys,
     seconds: number,
     value: string
   ): Promise<string | null> {
@@ -87,14 +117,14 @@ class RedisGenericClient {
       return null
     }
 
-    const prefixedKey = this.addPrefix(key)
+    const prefixedKey = this.addPrefix(key as string)
     return redisBase.safeExecute(async (client) => {
       return await client.setEx(prefixedKey, seconds, value)
     }) as Promise<string | null>
   }
 
   public async setObjEx<T>(
-    key: string,
+    key: TCacheKeys,
     seconds: number,
     value: T
   ): Promise<string | null> {
@@ -104,7 +134,7 @@ class RedisGenericClient {
 
     try {
       const serializedValue = JSON.stringify(value)
-      const prefixedKey = this.addPrefix(key)
+      const prefixedKey = this.addPrefix(key as string)
       return redisBase.safeExecute(async (client) => {
         return await client.setEx(prefixedKey, seconds, serializedValue)
       }) as Promise<string | null>
@@ -114,24 +144,24 @@ class RedisGenericClient {
     }
   }
 
-  public async get(key: string): Promise<string | null> {
+  public async get(key: TCacheKeys): Promise<string | null> {
     if (!this.isEnabled) {
       return null
     }
 
-    const prefixedKey = this.addPrefix(key)
+    const prefixedKey = this.addPrefix(key as string)
     return redisBase.safeExecute(async (client) => {
       return await client.get(prefixedKey)
     }) as Promise<string | null>
   }
 
-  public async getObj<T>(key: string): Promise<T | null> {
+  public async getObj<T>(key: TCacheKeys): Promise<T | null> {
     if (!this.isEnabled) {
       return null
     }
 
     try {
-      const prefixedKey = this.addPrefix(key)
+      const prefixedKey = this.addPrefix(key as string)
       const serializedValue = (await redisBase.safeExecute(async (client) => {
         return await client.get(prefixedKey)
       })) as string | null
@@ -147,89 +177,95 @@ class RedisGenericClient {
     }
   }
 
-  public async del(key: string): Promise<number | null> {
+  public async del(key: TCacheKeys): Promise<number | null> {
     if (!this.isEnabled) {
       return null
     }
 
-    const prefixedKey = this.addPrefix(key)
+    const prefixedKey = this.addPrefix(key as string)
     return redisBase.safeExecute(async (client) => {
       return await client.del(prefixedKey)
     }) as Promise<number | null>
   }
 
-  public async delMultiple(keys: string[]): Promise<number | null> {
+  public async delMultiple(keys: TCacheKeys[]): Promise<number | null> {
     if (!this.isEnabled) {
       return null
     }
 
-    const prefixedKeys = keys.map((key) => this.addPrefix(key))
+    const prefixedKeys = keys.map((key) => this.addPrefix(key as string))
     return redisBase.safeExecute(async (client) => {
       return await client.del(prefixedKeys)
     }) as Promise<number | null>
   }
 
-  public async exists(key: string): Promise<number | null> {
+  public async exists(key: TCacheKeys): Promise<number | null> {
     if (!this.isEnabled) {
       return null
     }
 
-    const prefixedKey = this.addPrefix(key)
+    const prefixedKey = this.addPrefix(key as string)
     return redisBase.safeExecute(async (client) => {
       return await client.exists(prefixedKey)
     }) as Promise<number | null>
   }
 
-  public async expire(key: string, seconds: number): Promise<number | null> {
+  public async expire(
+    key: TCacheKeys,
+    seconds: number
+  ): Promise<number | null> {
     if (!this.isEnabled) {
       return null
     }
 
-    const prefixedKey = this.addPrefix(key)
+    const prefixedKey = this.addPrefix(key as string)
     return redisBase.safeExecute(async (client) => {
       return await client.expire(prefixedKey, seconds)
     }) as Promise<number | null>
   }
 
-  public async ttl(key: string): Promise<number | null> {
+  public async ttl(key: TCacheKeys): Promise<number | null> {
     if (!this.isEnabled) {
       return null
     }
 
-    const prefixedKey = this.addPrefix(key)
+    const prefixedKey = this.addPrefix(key as string)
     return redisBase.safeExecute(async (client) => {
       return await client.ttl(prefixedKey)
     }) as Promise<number | null>
   }
 
-  public async incr(key: string): Promise<number | null> {
+  public async incr(key: TCacheKeys): Promise<number | null> {
     if (!this.isEnabled) {
       return null
     }
 
-    const prefixedKey = this.addPrefix(key)
+    const prefixedKey = this.addPrefix(key as string)
     return redisBase.safeExecute(async (client) => {
       return await client.incr(prefixedKey)
     }) as Promise<number | null>
   }
 
-  public async incrBy(key: string, increment: number): Promise<number | null> {
+  public async incrBy(
+    key: TCacheKeys,
+    increment: number
+  ): Promise<number | null> {
     if (!this.isEnabled) {
       return null
     }
 
-    const prefixedKey = this.addPrefix(key)
+    const prefixedKey = this.addPrefix(key as string)
     return redisBase.safeExecute(async (client) => {
       return await client.incrBy(prefixedKey, increment)
     }) as Promise<number | null>
   }
 
-  public async decr(key: string): Promise<number | null> {
+  public async decr(key: TCacheKeys): Promise<number | null> {
     if (!this.isEnabled) {
       return null
     }
 
-    const prefixedKey = this.addPrefix(key)
+    const prefixedKey = this.addPrefix(key as string)
     return redisBase.safeExecute(async (client) => {
       return await client.decr(prefixedKey)
     }) as Promise<number | null>
@@ -253,7 +289,7 @@ class RedisGenericClient {
   }
 
   public async hSet(
-    key: string,
+    key: TCacheKeys,
     field: string,
     value: string
   ): Promise<number | null> {
@@ -261,100 +297,102 @@ class RedisGenericClient {
       return null
     }
 
-    const prefixedKey = this.addPrefix(key)
+    const prefixedKey = this.addPrefix(key as string)
     return redisBase.safeExecute(async (client) => {
       return await client.hSet(prefixedKey, field, value)
     }) as Promise<number | null>
   }
 
-  public async hGet(key: string, field: string): Promise<string | null> {
+  public async hGet(key: TCacheKeys, field: string): Promise<string | null> {
     if (!this.isEnabled) {
       return null
     }
 
-    const prefixedKey = this.addPrefix(key)
+    const prefixedKey = this.addPrefix(key as string)
     return redisBase.safeExecute(async (client) => {
       return await client.hGet(prefixedKey, field)
     }) as Promise<string | null>
   }
 
-  public async hGetAll(key: string): Promise<Record<string, string> | null> {
+  public async hGetAll(
+    key: TCacheKeys
+  ): Promise<Record<string, string> | null> {
     if (!this.isEnabled) {
       return null
     }
 
-    const prefixedKey = this.addPrefix(key)
+    const prefixedKey = this.addPrefix(key as string)
     return redisBase.safeExecute(async (client) => {
       return await client.hGetAll(prefixedKey)
     }) as Promise<Record<string, string> | null>
   }
 
   public async hDel(
-    key: string,
+    key: TCacheKeys,
     fields: string | string[]
   ): Promise<number | null> {
     if (!this.isEnabled) {
       return null
     }
 
-    const prefixedKey = this.addPrefix(key)
+    const prefixedKey = this.addPrefix(key as string)
     return redisBase.safeExecute(async (client) => {
       return await client.hDel(prefixedKey, fields)
     }) as Promise<number | null>
   }
 
   public async lPush(
-    key: string,
+    key: TCacheKeys,
     ...elements: string[]
   ): Promise<number | null> {
     if (!this.isEnabled) {
       return null
     }
 
-    const prefixedKey = this.addPrefix(key)
+    const prefixedKey = this.addPrefix(key as string)
     return redisBase.safeExecute(async (client) => {
       return await client.lPush(prefixedKey, elements)
     }) as Promise<number | null>
   }
 
   public async rPush(
-    key: string,
+    key: TCacheKeys,
     ...elements: string[]
   ): Promise<number | null> {
     if (!this.isEnabled) {
       return null
     }
 
-    const prefixedKey = this.addPrefix(key)
+    const prefixedKey = this.addPrefix(key as string)
     return redisBase.safeExecute(async (client) => {
       return await client.rPush(prefixedKey, elements)
     }) as Promise<number | null>
   }
 
-  public async lPop(key: string): Promise<string | null> {
+  public async lPop(key: TCacheKeys): Promise<string | null> {
     if (!this.isEnabled) {
       return null
     }
 
-    const prefixedKey = this.addPrefix(key)
+    const prefixedKey = this.addPrefix(key as string)
     return redisBase.safeExecute(async (client) => {
       return await client.lPop(prefixedKey)
     }) as Promise<string | null>
   }
 
-  public async rPop(key: string): Promise<string | null> {
+  public async rPop(key: TCacheKeys): Promise<string | null> {
     if (!this.isEnabled) {
       return null
     }
 
-    const prefixedKey = this.addPrefix(key)
+    const prefixedKey = this.addPrefix(key as string)
     return redisBase.safeExecute(async (client) => {
       return await client.rPop(prefixedKey)
     }) as Promise<string | null>
   }
 
   public async lRange(
-    key: string,
+    key: TCacheKeys,
     start: number,
     stop: number
   ): Promise<string[] | null> {
@@ -362,40 +400,46 @@ class RedisGenericClient {
       return null
     }
 
-    const prefixedKey = this.addPrefix(key)
+    const prefixedKey = this.addPrefix(key as string)
     return redisBase.safeExecute(async (client) => {
       return await client.lRange(prefixedKey, start, stop)
     }) as Promise<string[] | null>
   }
 
-  public async sAdd(key: string, ...members: string[]): Promise<number | null> {
+  public async sAdd(
+    key: TCacheKeys,
+    ...members: string[]
+  ): Promise<number | null> {
     if (!this.isEnabled) {
       return null
     }
 
-    const prefixedKey = this.addPrefix(key)
+    const prefixedKey = this.addPrefix(key as string)
     return redisBase.safeExecute(async (client) => {
       return await client.sAdd(prefixedKey, members)
     }) as Promise<number | null>
   }
 
-  public async sMembers(key: string): Promise<string[] | null> {
+  public async sMembers(key: TCacheKeys): Promise<string[] | null> {
     if (!this.isEnabled) {
       return null
     }
 
-    const prefixedKey = this.addPrefix(key)
+    const prefixedKey = this.addPrefix(key as string)
     return redisBase.safeExecute(async (client) => {
       return await client.sMembers(prefixedKey)
     }) as Promise<string[] | null>
   }
 
-  public async sRem(key: string, ...members: string[]): Promise<number | null> {
+  public async sRem(
+    key: TCacheKeys,
+    ...members: string[]
+  ): Promise<number | null> {
     if (!this.isEnabled) {
       return null
     }
 
-    const prefixedKey = this.addPrefix(key)
+    const prefixedKey = this.addPrefix(key as string)
     return redisBase.safeExecute(async (client) => {
       return await client.sRem(prefixedKey, members)
     }) as Promise<number | null>
@@ -424,9 +468,31 @@ type TCreateRedisClient = {
   isEnabled?: boolean
 }
 
-export const createRedisGenericClient = ({
+/**
+ * Create a Redis client instance
+ *
+ * @example
+ * ```typescript
+ * // Without type safety (accepts any string)
+ * const cache = createRedisGenericClient({ prefix: "myapp" });
+ * await cache.set("any:key", "value");
+ *
+ * // With type safety (only accepts defined cache keys)
+ * const CACHE_KEYS = {
+ *   users: {
+ *     profile: (userId: number) => `user:${userId}:profile` as const,
+ *   },
+ * } as const;
+ *
+ * type CacheKey = ExtractCacheKeyType<typeof CACHE_KEYS>;
+ * const cache = createRedisGenericClient<CacheKey>({ prefix: "myapp" });
+ * await cache.set(CACHE_KEYS.users.profile(123), "value"); // ✅ Valid
+ * await cache.set("random:key", "value"); // ❌ Type error
+ * ```
+ */
+export const createRedisGenericClient = <TCacheKeys = string>({
   prefix,
   isEnabled = true,
-}: TCreateRedisClient) => {
-  return new RedisGenericClient({ prefix, isEnabled })
+}: TCreateRedisClient): RedisGenericClient<TCacheKeys> => {
+  return new RedisGenericClient<TCacheKeys>({ prefix, isEnabled })
 }
