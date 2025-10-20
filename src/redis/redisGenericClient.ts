@@ -199,6 +199,64 @@ class RedisGenericClient<TCacheKeys = string> {
     }) as Promise<number | null>
   }
 
+  /**
+   * Delete all keys matching a pattern (Production-safe using SCAN)
+   * @param pattern - Pattern to match (e.g., "games:*" to delete all keys starting with "games:")
+   * @param batchSize - Number of keys to scan per iteration (default: 100)
+   * @returns Number of keys deleted, or null if client is disabled
+   *
+   * @example
+   * ```typescript
+   * // Delete all game-related keys
+   * await cache.delByPattern("games:*");
+   *
+   * // With type-safe patterns
+   * await cache.delByPattern(CACHE_KEYS.games._pattern);
+   * ```
+   */
+  public async delByPattern(
+    pattern: TCacheKeys | string,
+    batchSize: number = 100
+  ): Promise<number | null> {
+    if (!this.isEnabled) {
+      return null
+    }
+
+    const prefixedPattern = this.addPrefix(pattern as string)
+    return redisBase.safeExecute(async (client) => {
+      let totalDeleted = 0
+      const keysToDelete: string[] = []
+
+      // Use scanIterator for cleaner async iteration
+      for await (const key of client.scanIterator({
+        MATCH: prefixedPattern,
+        COUNT: batchSize,
+      })) {
+        // scanIterator returns string keys, not arrays
+        if (typeof key === "string") {
+          keysToDelete.push(key)
+        } else if (Array.isArray(key)) {
+          keysToDelete.push(...key)
+        }
+
+        // Delete in batches to avoid blocking Redis
+        if (keysToDelete.length >= batchSize) {
+          const deleted = await client.del(keysToDelete)
+          totalDeleted += deleted
+          keysToDelete.length = 0 // Clear array
+        }
+      }
+
+      // Delete remaining keys
+      if (keysToDelete.length > 0) {
+        const deleted = await client.del(keysToDelete)
+        totalDeleted += deleted
+      }
+
+      return totalDeleted
+    }) as Promise<number | null>
+  }
+
   public async exists(key: TCacheKeys): Promise<number | null> {
     if (!this.isEnabled) {
       return null
