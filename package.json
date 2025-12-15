@@ -89,6 +89,7 @@
     "typescript": "^5.4.0"
   },
   "dependencies": {
+    "@digicroz/js-kit": "^1.0.2",
     "redis": "^5.8.3"
   }
 }
