@@ -1,1 +1,1 @@
-"@digicroz/node-backend-utils": "file:C:/DigiCrozRepos/npm-packages/node-backend-utils",
+"@digicroz/node-backend-utils": "file:C:/digicroz-repos/npm-packages/node-backend-utils",
